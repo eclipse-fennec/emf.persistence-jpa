@@ -33,6 +33,10 @@ import java.util.stream.Collectors;
  * {@code SELECT … WHERE … ORDER BY}, {@code UPDATE} and {@code DELETE}. A word is listed where one
  * of these statements fails. Measured against H2 2.3.232, PostgreSQL 17 and MariaDB 11.
  * <p>
+ * A word an older release of these versions still refuses stays listed even where a newer one
+ * accepts it — MariaDB frees {@code row_number} only from 11.8.10 on. A superfluous entry costs an
+ * escaped name; a missing one costs a DDL syntax error.
+ * <p>
  * Tables and columns differ: MariaDB reads {@code value (} or {@code count (} as a function call,
  * so these fail as a table name but serve as a column name; H2 refuses {@code top} only as a column.
  * <p>
