@@ -153,13 +153,30 @@ class JpaReservedWordsTest {
 	// ------------------------------------------------------------------ the measured lists
 
 	/**
+	 * Words a dialect keeps listed because an older release of the supported major version still
+	 * refuses them, although the current one accepts them. The list must cover every release a user
+	 * may run: dropping such a word would turn a {@code Diagnostic} on the older release into a DDL
+	 * syntax error. So these may be accepted by the running database — but they have to stay listed.
+	 * <p>
+	 * {@code row_number}: refused by MariaDB up to 11.8.9, accepted as table and column name since
+	 * 11.8.10 (found by the scheduled flavor matrix on the floating {@code mariadb:11} tag).
+	 */
+	private static final Map<Dialect, Set<String>> RESERVED_ONLY_BY_OLDER_RELEASES = Map.of(
+			Dialect.MARIADB, Set.of("row_number"));
+
+	/**
 	 * The list of the flavor's dialect is exact against the running database, measured with the
 	 * statements {@link ReservedWords} documents. The candidates are every word any dialect lists.
+	 * The only tolerated deviation are the {@link #RESERVED_ONLY_BY_OLDER_RELEASES words older
+	 * releases still refuse}.
 	 */
 	@Test
 	void theWordListOfThisDatabaseIsExact() throws Exception {
 		Dialect dialect = dialect();
+		Set<String> olderReleasesOnly = RESERVED_ONLY_BY_OLDER_RELEASES.getOrDefault(dialect, Set.of());
 		prepare("reserved_words");
+		Map<Kind, List<String>> refusedButNotListed = new TreeMap<>();
+		Map<Kind, List<String>> listedButAccepted = new TreeMap<>();
 		try (Connection con = connection()) {
 			con.setAutoCommit(true);
 			for (Kind kind : Kind.values()) {
@@ -167,20 +184,25 @@ class JpaReservedWordsTest {
 				for (Dialect any : Dialect.values()) {
 					candidates.addAll(ReservedWords.words(any, kind));
 				}
-				List<String> refusedButNotListed = new ArrayList<>();
-				List<String> listedButAccepted = new ArrayList<>();
+				refusedButNotListed.put(kind, new ArrayList<>());
+				listedButAccepted.put(kind, new ArrayList<>());
 				for (String word : candidates) {
 					boolean accepted = kind == Kind.COLUMN ? acceptsColumn(con, word) : acceptsTable(con, word);
 					boolean listed = ReservedWords.isReserved(word, kind, dialect);
 					if (!accepted && !listed) {
-						refusedButNotListed.add(word);
-					} else if (accepted && listed) {
-						listedButAccepted.add(word);
+						refusedButNotListed.get(kind).add(word);
+					} else if (accepted && listed && !olderReleasesOnly.contains(word)) {
+						listedButAccepted.get(kind).add(word);
 					}
 				}
-				assertThat(refusedButNotListed).as("%s %s names refused but not listed", dialect, kind).isEmpty();
-				assertThat(listedButAccepted).as("%s %s names listed but accepted", dialect, kind).isEmpty();
 			}
+		}
+		// measured for both kinds first, so one run reports every deviation, not only the first kind's
+		for (Kind kind : Kind.values()) {
+			assertThat(refusedButNotListed.get(kind)).as("%s %s names refused but not listed", dialect, kind).isEmpty();
+			assertThat(listedButAccepted.get(kind)).as("%s %s names listed but accepted", dialect, kind).isEmpty();
+			assertThat(olderReleasesOnly).as("%s %s words tolerated for older releases must stay listed", dialect, kind)
+					.allMatch(word -> ReservedWords.isReserved(word, kind, dialect));
 		}
 	}
 
