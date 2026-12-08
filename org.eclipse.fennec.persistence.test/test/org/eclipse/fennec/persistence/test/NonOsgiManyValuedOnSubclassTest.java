@@ -39,9 +39,9 @@ import jakarta.persistence.EntityManager;
  * key the hierarchy's root declares. Both used to stop the unit from starting — the subclass
  * has no id of its own, and neither the mapping nor the descriptor looked further up.
  * <p>
- * The containment cases leave TABLE_PER_CLASS out: an ordered containment of such a hierarchy
- * loses its order column in the DDL wherever it is declared, on the root as well — a defect
- * of its own, not of the subclass.
+ * The TABLE_PER_CLASS containment cases cover a defect of their own, found on the way: the
+ * order column of an ordered containment never reached the DDL when its owner belongs to such
+ * a hierarchy, on the root as well as on a subclass.
  */
 class NonOsgiManyValuedOnSubclassTest extends NonOsgiPersistenceTestBase {
 
@@ -87,7 +87,8 @@ class NonOsgiManyValuedOnSubclassTest extends NonOsgiPersistenceTestBase {
 	}
 
 	@ParameterizedTest(name = "{0}, strict={1}")
-	@CsvSource({ "SINGLE_TABLE,false", "SINGLE_TABLE,true", "JOINED,false", "JOINED,true" })
+	@CsvSource({ "SINGLE_TABLE,false", "SINGLE_TABLE,true", "JOINED,false", "JOINED,true",
+			"TABLE_PER_CLASS,false", "TABLE_PER_CLASS,true" })
 	void manyValuedContainmentOnSubclassRoundTrips(String strategy, boolean strict) {
 		this.strict = strict;
 		createModel(strategy);
@@ -103,7 +104,8 @@ class NonOsgiManyValuedOnSubclassTest extends NonOsgiPersistenceTestBase {
 	}
 
 	@ParameterizedTest(name = "{0}, strict={1}")
-	@CsvSource({ "SINGLE_TABLE,false", "SINGLE_TABLE,true", "JOINED,false", "JOINED,true" })
+	@CsvSource({ "SINGLE_TABLE,false", "SINGLE_TABLE,true", "JOINED,false", "JOINED,true",
+			"TABLE_PER_CLASS,false", "TABLE_PER_CLASS,true" })
 	void manyValuedContainmentOfASiblingSubclassRoundTrips(String strategy, boolean strict) {
 		this.strict = strict;
 		createModel(strategy);
@@ -115,6 +117,21 @@ class NonOsgiManyValuedOnSubclassTest extends NonOsgiPersistenceTestBase {
 		persist(object);
 
 		assertThat(ids(values(find(sub, "s1"), "inner"))).containsExactly("x1", "x2");
+	}
+
+	@ParameterizedTest(name = "strict={0}")
+	@CsvSource({ "false", "true" })
+	void orderedContainmentOnATablePerClassRootRoundTrips(boolean strict) {
+		this.strict = strict;
+		createModel("TABLE_PER_CLASS");
+		addContainment(base, "inner", other);
+		bootstrapPersistence("many-tpc-root", List.of(base, sub, sibling, other));
+
+		EObject object = newInstance(sub, "s1");
+		values(object, "inner").addAll(List.of(newInstance(other, "o2"), newInstance(other, "o1")));
+		persist(object);
+
+		assertThat(ids(values(find(sub, "s1"), "inner"))).containsExactly("o2", "o1");
 	}
 
 	// ── model ────────────────────────────────────────────────────────────
