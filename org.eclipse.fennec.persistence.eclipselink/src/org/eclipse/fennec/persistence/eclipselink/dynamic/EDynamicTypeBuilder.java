@@ -118,7 +118,20 @@ public class EDynamicTypeBuilder extends JPADynamicTypeBuilder implements Builde
 		idConfigurator.configureIds(getType(), attributes.getId());
 		attributeConfigurator.configureSingleAttributes(getType(), attributes.getBasic());
 		attributeConfigurator.configureVersionAttributes(attributes.getVersion());
-		collectionConfigurator.configureManyAttributes(getType(), attributes.getElementCollection());
+		if (!inheritsKey(entity)) {
+			collectionConfigurator.configureManyAttributes(getType(), attributes.getElementCollection());
+		}
+	}
+
+	/**
+	 * Whether the entity is a child of a SINGLE_TABLE or JOINED hierarchy, which declares no
+	 * key of its own: the root does, and {@link #configureInheritance()} hands it down. A
+	 * collection table refers to that key, so the child's element collections wait for it
+	 * (issue #437) — a TABLE_PER_CLASS child carries its own ids and waits for nothing.
+	 */
+	private static boolean inheritsKey(Entity entity) {
+		return isNull(entity.getInheritance()) && nonNull(entity.getDiscriminatorValue())
+				&& entity.getAttributes().getId().isEmpty();
 	}
 
 	/**
@@ -162,48 +175,59 @@ public class EDynamicTypeBuilder extends JPADynamicTypeBuilder implements Builde
 			LOG.log(Level.FINE, "Configured inheritance root: {0} strategy={1}",
 					new Object[]{entity.getName(), inheritance.getStrategy()});
 		} else if (nonNull(discriminatorValue)) {
-			// Child entity — attach to parent via the strategy chosen on the root
-			EClass eClass = (EClass) entity.getClass_();
-			EClass parentEClass = eClass.getESuperTypes().stream().findFirst().orElse(null);
-			if (isNull(parentEClass)) {
-				return;
+			attachToParent(entity, discriminatorValue);
+			if (inheritsKey(entity)) {
+				// the collection tables of the child refer to the key it has only now (issue #437)
+				collectionConfigurator.configureManyAttributes(getType(),
+						entity.getAttributes().getElementCollection());
 			}
-			EDynamicTypeBuilder parentBuilder = context.getETypeBuilder(parentEClass);
-			if (isNull(parentBuilder)) {
-				return;
-			}
-			EDynamicTypeBuilder rootBuilder = findInheritanceRoot(parentBuilder);
-			ClassDescriptor childDescriptor = getType().getDescriptor();
-			ClassDescriptor parentDescriptor = parentBuilder.getType().getDescriptor();
-			ClassDescriptor rootDescriptor = rootBuilder.getType().getDescriptor();
-
-			if (rootDescriptor.hasTablePerClassPolicy()) {
-				// TABLE_PER_CLASS: each subclass owns its tables and full mapping
-				// (including ID). Parent/child linkage goes through the policy.
-				if (!childDescriptor.hasTablePerClassPolicy()) {
-					childDescriptor.setTablePerClassPolicy(new TablePerClassPolicy(childDescriptor));
-				}
-				childDescriptor.getTablePerClassPolicy().addParentDescriptor(parentDescriptor);
-				parentDescriptor.getTablePerClassPolicy().addChildDescriptor(childDescriptor);
-			} else {
-				// SINGLE_TABLE / JOINED: parent class + root-level class indicator.
-				// EclipseLink inherits parent mappings (including ID) in
-				// InheritancePolicy.initialize() (concatenateVectors).
-				childDescriptor.getInheritancePolicy()
-						.setParentClass(parentBuilder.getType().getJavaClass());
-				rootDescriptor.getInheritancePolicy()
-						.addClassIndicator(getType().getJavaClass(), discriminatorValue);
-				// EclipseLink hands the child the root's primary key at initialization — too
-				// late for a reference typed to the child, whose foreign key is built against
-				// the target's key fields now (issue #355); the same fields, only earlier
-				if (childDescriptor.getPrimaryKeyFields().isEmpty()) {
-					childDescriptor.setPrimaryKeyFields(new ArrayList<>(rootDescriptor.getPrimaryKeyFields()));
-				}
-			}
-			LOG.log(Level.FINE, "Configured inheritance child: {0} parent={1} root={2}",
-					new Object[]{entity.getName(), parentEClass.getName(),
-							rootBuilder.getType().getEClass().getName()});
 		}
+	}
+
+	/**
+	 * Attaches a child entity to its parent via the strategy chosen on the root.
+	 */
+	private void attachToParent(Entity entity, String discriminatorValue) {
+		EClass eClass = (EClass) entity.getClass_();
+		EClass parentEClass = eClass.getESuperTypes().stream().findFirst().orElse(null);
+		if (isNull(parentEClass)) {
+			return;
+		}
+		EDynamicTypeBuilder parentBuilder = context.getETypeBuilder(parentEClass);
+		if (isNull(parentBuilder)) {
+			return;
+		}
+		EDynamicTypeBuilder rootBuilder = findInheritanceRoot(parentBuilder);
+		ClassDescriptor childDescriptor = getType().getDescriptor();
+		ClassDescriptor parentDescriptor = parentBuilder.getType().getDescriptor();
+		ClassDescriptor rootDescriptor = rootBuilder.getType().getDescriptor();
+
+		if (rootDescriptor.hasTablePerClassPolicy()) {
+			// TABLE_PER_CLASS: each subclass owns its tables and full mapping
+			// (including ID). Parent/child linkage goes through the policy.
+			if (!childDescriptor.hasTablePerClassPolicy()) {
+				childDescriptor.setTablePerClassPolicy(new TablePerClassPolicy(childDescriptor));
+			}
+			childDescriptor.getTablePerClassPolicy().addParentDescriptor(parentDescriptor);
+			parentDescriptor.getTablePerClassPolicy().addChildDescriptor(childDescriptor);
+		} else {
+			// SINGLE_TABLE / JOINED: parent class + root-level class indicator.
+			// EclipseLink inherits parent mappings (including ID) in
+			// InheritancePolicy.initialize() (concatenateVectors).
+			childDescriptor.getInheritancePolicy()
+					.setParentClass(parentBuilder.getType().getJavaClass());
+			rootDescriptor.getInheritancePolicy()
+					.addClassIndicator(getType().getJavaClass(), discriminatorValue);
+			// EclipseLink hands the child the root's primary key at initialization — too
+			// late for a reference typed to the child, whose foreign key is built against
+			// the target's key fields now (issue #355); the same fields, only earlier
+			if (childDescriptor.getPrimaryKeyFields().isEmpty()) {
+				childDescriptor.setPrimaryKeyFields(new ArrayList<>(rootDescriptor.getPrimaryKeyFields()));
+			}
+		}
+		LOG.log(Level.FINE, "Configured inheritance child: {0} parent={1} root={2}",
+				new Object[]{entity.getName(), parentEClass.getName(),
+						rootBuilder.getType().getEClass().getName()});
 	}
 
 	/**

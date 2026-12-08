@@ -211,6 +211,33 @@ class InheritanceProcessorTest {
 				.contains("garage")
 				.doesNotContain("owner");
 		}
+
+		/**
+		 * The child has no id of its own, the containment's foreign key refers to the one the
+		 * root declares (issue #437) — it used to get no join column at all.
+		 */
+		@Test
+		void testChildContainmentRefersToInheritedId() {
+			EClass vehicle = createClassWithId("Vehicle");
+			EClass car = createEClass("Car");
+			car.getESuperTypes().add(vehicle);
+			EClass wheel = createClassWithId("Wheel");
+			addReference(car, "wheels", wheel, true, true);
+
+			MappingProcessor processor = MappingProcessor.create(List.of(vehicle, car, wheel));
+			processor.process();
+
+			Entity vehicleEntity = findEntity(processor.getTarget(), "Vehicle");
+			String idColumn = vehicleEntity.getAttributes().getId().get(0).getColumn().getName();
+			Entity carEntity = findEntity(processor.getTarget(), "Car");
+			assertThat(carEntity.getAttributes().getOneToMany()).singleElement().satisfies(wheels -> {
+				assertThat(wheels.getJoinColumn()).singleElement().satisfies(jc -> {
+					assertThat(jc.getName()).isEqualTo("car_id");
+					assertThat(jc.getReferencedColumnName()).isEqualTo(idColumn);
+				});
+				assertThat(wheels.getForeignKey()).isNotNull();
+			});
+		}
 	}
 
 	@Nested

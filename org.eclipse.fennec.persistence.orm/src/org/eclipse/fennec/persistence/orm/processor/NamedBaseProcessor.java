@@ -319,7 +319,7 @@ public abstract class NamedBaseProcessor<T extends ENamedBase, F extends EStruct
 	}
 
 	/** The entity of the class, or of the nearest supertype, that declares the id. */
-	private Entity idEntityOf(EClass eClass) {
+	Entity idEntityOf(EClass eClass) {
 		Entity entity = context.getEntity(eClass);
 		if (nonNull(entity) && !entity.getAttributes().getId().isEmpty()) {
 			return entity;
