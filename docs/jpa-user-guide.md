@@ -288,6 +288,7 @@ as written. Every derived name is emitted unquoted:
 | `@Version` column | attribute name, upper-cased | `VERSION` |
 | many-valued attribute | table `<ECLASS>__<FEATURE>`, value column `VAL_<FEATURE>` | `PERSON__NICKNAMES`, `VAL_NICKNAMES` |
 | foreign key of a single-valued reference | `<TARGET>_<ID>`, upper-cased, one per key column of the target (the feature name in `strict` mode) | `ADDRESS_ID`; `LOT_PLANT`, `LOT_LOTNO` for a composite key |
+| foreign key of a single-valued reference that would share its column with another reference of the class | the feature name, as in `strict` mode | `source`, `target` for two references to `Ref` |
 | join table of a many-valued reference | `<OWNER>__<TARGET>`, upper-cased | `PERSON__TAG` |
 | columns of a join table | the key columns of both sides; the target's prefixed with `<TargetClass>_` where the name is taken | `id`, `Tag_id` |
 | list order column | `<FEATURE>_ORDER`, upper-cased | `TAGS_ORDER` |
@@ -303,6 +304,14 @@ case, PostgreSQL to lower case, MariaDB keeps them. `firstName` is therefore the
 ```sql
 CREATE TABLE person (id VARCHAR(255) PRIMARY KEY, firstname VARCHAR(255), lastname VARCHAR(255));
 ```
+
+**Two references to one class.** `<TARGET>_<ID>` is the same column for every reference of a
+class to that target: `Walk.source` and `Walk.target`, both to `Ref`, would both be `REF_ID`
+(issue #438). Such references are named after their feature instead — `source` and `target`,
+`<feature>_<key column>` for a composite key — and each is reported as an info diagnostic. A
+reference that shares its column with nothing keeps `<TARGET>_<ID>`. A reference a subclass
+declares beside an inherited one to the same target gives way; the inherited one keeps its name.
+Declared join columns are taken as they are.
 
 **Reserved words.** A derived table or column name that one of the supported databases — H2,
 PostgreSQL, MariaDB — refuses unquoted gets `_` appended: the attribute `value` is stored in the
