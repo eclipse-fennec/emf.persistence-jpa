@@ -192,6 +192,12 @@ public class MappingProcessor extends ProcessorImpl<MappingContext, EntityMappin
 		stream().
 		filter(EMFHelper::isPersisted).
 		forEach(this::createOppositeMapping);
+		/*
+		 * Stage 6: references of one class that derived the same foreign key column get one
+		 * each (issue #438). A strict mapping names every single-valued reference after its
+		 * feature already; the many-valued containments it names like any other mapping.
+		 */
+		new ReferenceColumnSeparator(context).separate(target, !isStrict());
 	}
 
 	/**
