@@ -81,5 +81,5 @@ org.ow2.asm:asm-tree:9.11.1
 org.ow2.asm:asm-util:9.11.1
 
 # MongoDB backend (bson comes from fennecCodec)
-org.mongodb:mongodb-driver-core:5.14.0
-org.mongodb:mongodb-driver-sync:5.14.0
+org.mongodb:mongodb-driver-core:5.16.0
+org.mongodb:mongodb-driver-sync:5.16.0
