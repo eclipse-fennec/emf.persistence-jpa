@@ -55,6 +55,7 @@ import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.InternalEObject;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -140,6 +141,7 @@ import org.eclipse.persistence.tools.schemaframework.FieldDefinition.DatabaseTyp
 import jakarta.persistence.Cache;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.FlushModeType;
 import jakarta.persistence.TypedQuery;
 
 /**
@@ -790,7 +792,7 @@ public class JPAResourceImpl extends ResourceImpl implements PersistenceResource
 			if (ref.isMany()) {
 				List<EObject> children = (List<EObject>) source.eGet(ref);
 				for (int index = 0; index < children.size(); index++) {
-					EObject adopted = adoptChild(children.get(index), server, em);
+					EObject adopted = adoptChild(children.get(index), source, ref, server, em);
 					if (nonNull(adopted)) {
 						children.set(index, adopted);
 					}
@@ -798,7 +800,7 @@ public class JPAResourceImpl extends ResourceImpl implements PersistenceResource
 			} else {
 				Object child = ((InternalEObject) source).eGet(ref, false);
 				if (child instanceof EObject childEO) {
-					EObject adopted = adoptChild(childEO, server, em);
+					EObject adopted = adoptChild(childEO, source, ref, server, em);
 					if (nonNull(adopted)) {
 						source.eSet(ref, adopted);
 					}
@@ -812,7 +814,7 @@ public class JPAResourceImpl extends ResourceImpl implements PersistenceResource
 	 * or {@code null} when the child should stay as it is. Recurses either way, so ownership
 	 * deeper in the tree is adopted too.
 	 */
-	private EObject adoptChild(EObject child, Server server, EntityManager em) {
+	private EObject adoptChild(EObject child, EObject owner, EReference reference, Server server, EntityManager em) {
 		if (isNull(child) || child.eIsProxy()) {
 			return null;
 		}
@@ -830,9 +832,115 @@ public class JPAResourceImpl extends ResourceImpl implements PersistenceResource
 			adoptExistingContainmentChildren(child, server, em);
 			return null;
 		}
+		refuseTakeover(child, managed, owner, reference, em);
 		// the row is there: update the managed instance rather than hand the cascade a twin
 		copyStateInto(child, managed, server, em);
 		return managed;
+	}
+
+	/**
+	 * Refuses to adopt a child that another owner still holds (issue #440).
+	 * <p>
+	 * Adopting a child whose row exists is how a move is stored (issues #332, #333): the row
+	 * changes its owner. The same happened to a <em>different</em> object that only shares the
+	 * id — ids unique below their container are valid EMF — and the owner in the store lost its
+	 * child without a word. The two differ in what the caller holds: in a move the former owner
+	 * is loaded and has let the child go; here it still holds a child with that id, or was
+	 * never loaded, so nothing says it lets go. Then the save is refused, naming the id and both
+	 * owners, before the row changes hands.
+	 * <p>
+	 * Asked of the store without a flush: an owner this save has already taken the child from
+	 * still owns it there, and is found released in memory.
+	 */
+	private void refuseTakeover(EObject child, EObject managedChild, EObject owner, EReference reference,
+			EntityManager em) {
+		if (isNull(owner) || isNull(reference)) {
+			return;
+		}
+		String ownerAlias = reference.getEContainingClass().getName();
+		List<?> storedOwners;
+		try {
+			storedOwners = em.createQuery("SELECT o FROM " + ownerAlias + " o WHERE "
+					+ (reference.isMany() ? ":child MEMBER OF o." + reference.getName()
+							: "o." + reference.getName() + " = :child"))
+					.setParameter("child", managedChild)
+					.setFlushMode(FlushModeType.COMMIT)
+					.getResultList();
+		} catch (IllegalArgumentException e) {
+			// a mapping the query language cannot navigate: nothing to ask the store by
+			LOG.log(Level.FINE, e, () -> "Could not look up the stored owner of " + describe(child));
+			return;
+		}
+		String ownerKey = matchKey(owner);
+		for (Object stored : storedOwners) {
+			if (!(stored instanceof EObject storedOwner)) {
+				continue;
+			}
+			String storedKey = matchKey(storedOwner);
+			if (isNull(storedKey) || (storedKey.equals(ownerKey)
+					&& hierarchyRoot(storedOwner.eClass()) == hierarchyRoot(owner.eClass()))) {
+				continue;
+			}
+			EObject loaded = findLoaded(storedOwner);
+			if (nonNull(loaded) && !holds(loaded, reference, child)) {
+				// the caller took it out of there: a move
+				continue;
+			}
+			throw new IllegalStateException("Save refused: " + describe(child) + " in " + describe(owner) + "."
+					+ reference.getName() + " is already stored as a child of " + describe(storedOwner)
+					+ (isNull(loaded)
+							? ", which is not loaded and so has not released it"
+							: ", which still holds a child with that id")
+					+ " — saving would silently take it from there. A different object needs an id of its own;"
+					+ " to move the stored one, remove it from " + describe(storedOwner) + " first");
+		}
+	}
+
+	/** The caller's object with the identity of the given stored one, in this resource or a loaded one of its set. */
+	private EObject findLoaded(EObject stored) {
+		String key = matchKey(stored);
+		EClass root = hierarchyRoot(stored.eClass());
+		List<Resource> resources = new ArrayList<>();
+		resources.add(this);
+		if (nonNull(getResourceSet())) {
+			getResourceSet().getResources().stream().filter(r -> r != this && r.isLoaded()).forEach(resources::add);
+		}
+		for (Resource resource : resources) {
+			// never populate a resource for the question: what is not loaded is not held
+			List<EObject> roots = resource instanceof JPAResourceImpl jpa ? jpa.writableContents()
+					: resource.getContents();
+			for (EObject rootObject : new ArrayList<>(roots)) {
+				if (matches(rootObject, root, key)) {
+					return rootObject;
+				}
+				for (Iterator<EObject> contents = rootObject.eAllContents(); contents.hasNext();) {
+					EObject candidate = contents.next();
+					if (matches(candidate, root, key)) {
+						return candidate;
+					}
+				}
+			}
+		}
+		return null;
+	}
+
+	private static boolean matches(EObject candidate, EClass root, String key) {
+		return hierarchyRoot(candidate.eClass()) == root && key.equals(matchKey(candidate));
+	}
+
+	/** Whether the owner holds, in the given containment, a child with the id of the given one. */
+	private static boolean holds(EObject owner, EReference reference, EObject child) {
+		if (!reference.getEContainingClass().isSuperTypeOf(owner.eClass())) {
+			return false;
+		}
+		String key = matchKey(child);
+		Object value = ((InternalEObject) owner).eGet(reference, false);
+		Collection<?> held = value instanceof Collection<?> many ? many : isNull(value) ? List.of() : List.of(value);
+		return held.stream().anyMatch(h -> h instanceof EObject held0 && Objects.equals(key, matchKey(held0)));
+	}
+
+	private static String describe(EObject object) {
+		return object.eClass().getName() + " '" + matchKey(object) + "'";
 	}
 
 	/**
@@ -1172,7 +1280,7 @@ public class JPAResourceImpl extends ResourceImpl implements PersistenceResource
 						&& Objects.equals(CompositeIds.fragment(srcChild), CompositeIds.fragment(managedChild))) {
 					copyStateInto(srcChild, managedChild, server, em);
 				} else {
-					target.eSet(ref, srcValue instanceof EObject newChild ? prepareChild(newChild, server, em) : srcValue);
+					target.eSet(ref, srcValue instanceof EObject newChild ? prepareChild(newChild, source, ref, server, em) : srcValue);
 				}
 				continue;
 			}
@@ -1223,7 +1331,7 @@ public class JPAResourceImpl extends ResourceImpl implements PersistenceResource
 				copyStateInto(child, managed, server, em);
 				desired.add(managed);
 			} else {
-				EObject prepared = prepareChild(child, server, em);
+				EObject prepared = prepareChild(child, source, ref, server, em);
 				toAdd.add(prepared);
 				desired.add(prepared);
 			}
@@ -1259,11 +1367,11 @@ public class JPAResourceImpl extends ResourceImpl implements PersistenceResource
 	 * instance of its entity class, which EclipseLink needs to persist it at all; either way its
 	 * references and deeper children are prepared like on the insert path.
 	 */
-	private EObject prepareChild(EObject child, Server server, EntityManager em) {
+	private EObject prepareChild(EObject child, EObject owner, EReference reference, Server server, EntityManager em) {
 		if (isNull(server) || child.eIsProxy()) {
 			return child;
 		}
-		EObject adopted = adoptChild(child, server, em);
+		EObject adopted = adoptChild(child, owner, reference, server, em);
 		if (nonNull(adopted)) {
 			return adopted;
 		}
