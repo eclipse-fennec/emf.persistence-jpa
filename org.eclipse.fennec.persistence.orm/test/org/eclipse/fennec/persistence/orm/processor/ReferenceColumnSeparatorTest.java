@@ -187,6 +187,75 @@ class ReferenceColumnSeparatorTest {
 		assertThat(processor.getDiagnostics()).noneMatch(d -> d.getMessage().contains("shares the derived"));
 	}
 
+	@Test
+	void twoManyValuedContainmentsOfOneTargetGetAColumnEach() {
+		for (boolean strict : new boolean[] { false, true }) {
+			setUp();
+			EClass ref = createClass("Ref", true);
+			EClass walk = createClass("Walk", true);
+			addReference(walk, "xs", ref, true).setUpperBound(-1);
+			addReference(walk, "ys", ref, true).setUpperBound(-1);
+
+			MappingProcessor processor = strict ? MappingProcessor.createStrict(List.of(walk, ref))
+					: MappingProcessor.create(List.of(walk, ref));
+			processor.process();
+
+			Entity entity = entity(processor, "Walk");
+			assertThat(manyColumn(entity, "xs")).as("strict=%s", strict).isEqualTo("walk_xs_id");
+			assertThat(manyColumn(entity, "ys")).as("strict=%s", strict).isEqualTo("walk_ys_id");
+			assertThat(oneToMany(entity, "xs").getForeignKey().getName()).isEqualTo("walk_xs_id");
+		}
+	}
+
+	@Test
+	void aSingleManyValuedContainmentKeepsTheOwnerColumn() {
+		EClass ref = createClass("Ref", true);
+		EClass other = createClass("Other", true);
+		EClass walk = createClass("Walk", true);
+		addReference(walk, "xs", ref, true).setUpperBound(-1);
+		addReference(walk, "others", other, true).setUpperBound(-1);
+
+		MappingProcessor processor = MappingProcessor.create(List.of(walk, ref, other));
+		processor.process();
+
+		Entity entity = entity(processor, "Walk");
+		assertThat(manyColumn(entity, "xs")).isEqualTo("walk_id");
+		assertThat(manyColumn(entity, "others")).isEqualTo("walk_id");
+	}
+
+	@Test
+	void twoMapsOfOneEntryClassConstrainTheirKeysSeparately() {
+		EClass entry = createClass("Entry", false);
+		entry.setInstanceClassName("java.util.Map$Entry");
+		for (String name : List.of("key", "value")) {
+			EAttribute attribute = EcoreFactory.eINSTANCE.createEAttribute();
+			attribute.setName(name);
+			attribute.setEType(EcorePackage.Literals.ESTRING);
+			entry.getEStructuralFeatures().add(attribute);
+		}
+		EClass walk = createClass("Walk", true);
+		addReference(walk, "labels", entry, true).setUpperBound(-1);
+		addReference(walk, "properties", entry, true).setUpperBound(-1);
+
+		MappingProcessor processor = MappingProcessor.create(List.of(walk, entry));
+		processor.process();
+
+		assertThat(entity(processor, "Entry").getTable().getUniqueConstraint())
+				.extracting(c -> c.getColumnName().get(0))
+				.containsExactlyInAnyOrder("walk_labels_id", "walk_properties_id");
+	}
+
+	private static String manyColumn(Entity entity, String reference) {
+		return oneToMany(entity, reference).getJoinColumn().get(0).getName();
+	}
+
+	private static org.eclipse.fennec.persistence.eorm.OneToMany oneToMany(Entity entity, String reference) {
+		return entity.getAttributes().getOneToMany().stream()
+				.filter(o -> reference.equals(o.getName()))
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("No one-to-many " + reference + " in " + entity.getName()));
+	}
+
 	private static String column(Entity entity, String reference) {
 		return oneToOne(entity, reference).getJoinColumn().stream().map(JoinColumn::getName).findFirst().orElseThrow();
 	}
