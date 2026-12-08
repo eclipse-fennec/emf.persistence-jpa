@@ -313,6 +313,12 @@ reference that shares its column with nothing keeps `<TARGET>_<ID>`. A reference
 declares beside an inherited one to the same target gives way; the inherited one keeps its name.
 Declared join columns are taken as they are.
 
+A many-valued containment keeps its foreign key in the table of the contained class, named
+after the owner: `<owner>_id`, lower-cased. Two containments of one class whose targets share a
+table — `Walk.xs` and `Walk.ys`, both of `Ref` — get `<owner>_<feature>_id` each (`walk_xs_id`,
+`walk_ys_id`), in `strict` mode as well; a single one keeps `<owner>_id`. Two maps with the same
+entry class are the common case, and each keeps its own "one key, one entry" constraint.
+
 **Reserved words.** A derived table or column name that one of the supported databases — H2,
 PostgreSQL, MariaDB — refuses unquoted gets `_` appended: the attribute `value` is stored in the
 column `value_`, the class `Order` in the table `ORDER_` (issue #399). The rule is the same on

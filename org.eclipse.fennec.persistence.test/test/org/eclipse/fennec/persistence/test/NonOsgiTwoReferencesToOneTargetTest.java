@@ -132,6 +132,46 @@ class NonOsgiTwoReferencesToOneTargetTest extends NonOsgiPersistenceTestBase {
 		assertThat(label(found, "target")).isEqualTo("B");
 	}
 
+	/**
+	 * Two many-valued containments of one target shared the owner column in the target's table:
+	 * the unit started, and the lists came back wrong.
+	 */
+	@ParameterizedTest(name = "strict={0}")
+	@CsvSource({ "false", "true" })
+	@SuppressWarnings("unchecked")
+	void twoManyValuedContainmentsKeepTheirOwnElements(boolean strict) {
+		this.strict = strict;
+		createPackage("many" + strict);
+		EClass ref = createClass("Ref", true);
+		addAttribute(ref, "label");
+		EClass walk = createClass("Walk", true);
+		addReference(walk, "xs", ref, true).setUpperBound(-1);
+		addReference(walk, "ys", ref, true).setUpperBound(-1);
+		bootstrapPersistence("two-containments", List.of(walk, ref));
+
+		EObject w = newInstance(walk, "w1", null);
+		((List<Object>) w.eGet(walk.getEStructuralFeature("xs")))
+				.addAll(List.of(newInstance(ref, "x1", "X1"), newInstance(ref, "x2", "X2")));
+		((List<Object>) w.eGet(walk.getEStructuralFeature("ys"))).add(newInstance(ref, "y1", "Y1"));
+		try (EntityManager em = emf.createEntityManager()) {
+			em.getTransaction().begin();
+			em.persist(w);
+			em.getTransaction().commit();
+		}
+		emf.getCache().evictAll();
+
+		EObject found = findViaResource("Walk", "w1");
+		assertThat(labels(found, "xs")).containsExactly("X1", "X2");
+		assertThat(labels(found, "ys")).containsExactly("Y1");
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Object> labels(EObject owner, String reference) {
+		return ((List<EObject>) owner.eGet(owner.eClass().getEStructuralFeature(reference))).stream()
+				.map(o -> o.eGet(o.eClass().getEStructuralFeature("label")))
+				.toList();
+	}
+
 	private static Object label(EObject owner, String reference) {
 		EObject value = (EObject) owner.eGet(owner.eClass().getEStructuralFeature(reference));
 		assertThat(value).as(reference).isNotNull();
