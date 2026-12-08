@@ -197,13 +197,15 @@ public class OneToManyProcessor extends BaseReferenceProcessor<OneToMany> {
 			return null;
 		}
 		
-		Entity parentEntity = context.getEntity(parentClass);
-		if (isNull(parentEntity) || parentEntity.getAttributes().getId().isEmpty()) {
+		// the id may be inherited: a subclass of a hierarchy carries none of its own, and its
+		// containment was left without a foreign key (issue #437)
+		Entity idEntity = isNull(context.getEntity(parentClass)) ? null : idEntityOf(parentClass);
+		if (isNull(idEntity)) {
 			return null;
 		}
 		
 		JoinColumn jc = EORMFactory.eINSTANCE.createJoinColumn();
-		Id parentId = parentEntity.getAttributes().getId().get(0);
+		Id parentId = idEntity.getAttributes().getId().get(0);
 		
 		// For containment: FK column is "parent_id" in child table
 		String fkColumnName = parentClass.getName().toLowerCase() + "_id";
