@@ -59,7 +59,7 @@
 	org.eclipse.fennec.command.model;version=snapshot,\
 	org.eclipse.fennec.expression.model;version=snapshot,\
 	org.eclipse.fennec.expression.ocl;version=snapshot,\
-	org.eclipse.fennec.m2x.ocl.model;version='[0.1.1,0.1.2)',\
+	org.eclipse.fennec.m2x.ocl.model;version='[0.1.0,0.1.1)',\
 	org.eclipse.fennec.emf.osgi.metadata;version='[1.1.0,1.1.1)',\
 	org.eclipse.fennec.persistence.mongo;version=snapshot,\
 	org.eclipse.fennec.persistence.pushstreams;version=snapshot,\
