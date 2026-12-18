@@ -21,6 +21,10 @@ import org.eclipse.fennec.persistence.eclipselink.spi.JPAUnit;
 import org.eclipse.fennec.persistence.query.QueryConstants;
 import org.eclipse.fennec.persistence.query.api.QueryProcessor;
 import org.eclipse.fennec.persistence.query.support.NamedOperations;
+import org.eclipse.fennec.persistence.repository.api.ReadRepository;
+import org.eclipse.fennec.persistence.repository.api.Repository;
+import org.eclipse.fennec.persistence.repository.api.RepositoryService;
+import org.eclipse.fennec.persistence.repository.api.WriteRepository;
 import org.eclipse.fennec.persistence.repository.spi.AbstractRepository;
 import org.eclipse.fennec.persistence.repository.spi.AbstractRepositoryComponent;
 import org.osgi.framework.BundleContext;
@@ -37,6 +41,8 @@ import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
+import aQute.bnd.annotation.service.ServiceCapability;
+
 /**
  * JPA flavour of the repository facade. One factory configuration
  * ({@code fennec.repository.jpa}) binds a {@link JPAUnit} — selected via the
@@ -48,6 +54,10 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  */
 @Component(name = JPARepositoryComponent.PID, configurationPolicy = ConfigurationPolicy.REQUIRE)
 @Designate(ocd = JPARepositoryComponent.Config.class, factory = true)
+@ServiceCapability(RepositoryService.class)
+@ServiceCapability(ReadRepository.class)
+@ServiceCapability(WriteRepository.class)
+@ServiceCapability(Repository.class)
 public class JPARepositoryComponent extends AbstractRepositoryComponent {
 
 	public static final String PID = "fennec.repository.jpa";

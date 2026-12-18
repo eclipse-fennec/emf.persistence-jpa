@@ -32,6 +32,8 @@ import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
+import aQute.bnd.annotation.service.ServiceCapability;
+
 /**
  * Publishes one named query as a ready-to-run service (issue #204).
  * <p>
@@ -59,6 +61,7 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  */
 @Designate(factory = true, ocd = PreparedQueryComponent.Config.class)
 @Component(name = PreparedQueryComponent.PID, configurationPolicy = ConfigurationPolicy.REQUIRE)
+@ServiceCapability(PreparedQuery.class)
 public class PreparedQueryComponent {
 
 	/** Factory PID of a configured prepared query. */

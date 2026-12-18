@@ -19,6 +19,7 @@ Test-Cases: ${classes;HIERARCHY_INDIRECTLY_ANNOTATED;org.junit.platform.commons.
 	org.eclipse.fennec.persistence.query.derived,\
 	org.eclipse.fennec.persistence.repository,\
 	org.eclipse.fennec.persistence.repository.jpa,\
+	org.eclipse.fennec.persistence.repository.mongo,\
 	org.eclipse.fennec.query.model
 
 -library: \

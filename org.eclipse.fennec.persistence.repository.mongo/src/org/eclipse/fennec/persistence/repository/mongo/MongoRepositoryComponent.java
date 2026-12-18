@@ -21,6 +21,10 @@ import org.eclipse.fennec.persistence.mongo.MongoPersistenceConstants;
 import org.eclipse.fennec.persistence.query.QueryConstants;
 import org.eclipse.fennec.persistence.query.api.QueryProcessor;
 import org.eclipse.fennec.persistence.query.support.NamedOperations;
+import org.eclipse.fennec.persistence.repository.api.ReadRepository;
+import org.eclipse.fennec.persistence.repository.api.Repository;
+import org.eclipse.fennec.persistence.repository.api.RepositoryService;
+import org.eclipse.fennec.persistence.repository.api.WriteRepository;
 import org.eclipse.fennec.persistence.repository.spi.AbstractRepository;
 import org.eclipse.fennec.persistence.repository.spi.AbstractRepositoryComponent;
 import org.osgi.framework.BundleContext;
@@ -37,6 +41,7 @@ import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
+import aQute.bnd.annotation.service.ServiceCapability;
 import com.mongodb.client.MongoDatabase;
 
 /**
@@ -51,6 +56,10 @@ import com.mongodb.client.MongoDatabase;
  */
 @Component(name = MongoRepositoryComponent.PID, configurationPolicy = ConfigurationPolicy.REQUIRE)
 @Designate(ocd = MongoRepositoryComponent.Config.class, factory = true)
+@ServiceCapability(RepositoryService.class)
+@ServiceCapability(ReadRepository.class)
+@ServiceCapability(WriteRepository.class)
+@ServiceCapability(Repository.class)
 public class MongoRepositoryComponent extends AbstractRepositoryComponent {
 
 	public static final String PID = "fennec.repository.mongo";
