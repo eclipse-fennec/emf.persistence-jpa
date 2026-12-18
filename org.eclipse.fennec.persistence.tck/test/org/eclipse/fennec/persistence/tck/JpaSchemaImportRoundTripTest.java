@@ -46,6 +46,9 @@ import org.eclipse.emf.common.util.Enumerator;
 import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EClassifier;
+import org.eclipse.emf.ecore.EEnum;
+import org.eclipse.emf.ecore.EEnumLiteral;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
@@ -105,7 +108,8 @@ class JpaSchemaImportRoundTripTest {
 			entry("view/read", "#449: a view has no primary key — synthetic id PK_CHEAPITEM"));
 
 	/** Flavor-specific gaps, keyed {@code flavor:case/aspect}. */
-	private static final Map<String, String> KNOWN_FLAVOR_GAPS = Map.of();
+	private static final Map<String, String> KNOWN_FLAVOR_GAPS = Map.of(
+			"postgres:enum/write", "#450: the literal is bound as varchar, PostgreSQL wants the ENUM type");
 
 	private static final List<RoundTrip> OPEN = new ArrayList<>();
 
@@ -219,7 +223,12 @@ class JpaSchemaImportRoundTripTest {
 		cases.add(new Case("defaults", List.of(
 				"CREATE TABLE SETTING (ID BIGINT PRIMARY KEY, MODE VARCHAR(10) DEFAULT 'auto', PRIO INT DEFAULT 3)",
 				"INSERT INTO SETTING (ID) VALUES (1)"), false, JpaSchemaImportRoundTripTest::writeDefaults));
-		cases.add(new Case("enum", enumFixture(), false, null));
+		cases.add(new Case("enum", enumFixture(), false, JpaSchemaImportRoundTripTest::writeEnum));
+		// the vendor renders the CHECK differently on each flavor (issue #303)
+		cases.add(new Case("check-in", List.of(
+				"CREATE TABLE SHIPMENT (ID BIGINT PRIMARY KEY, STATUS VARCHAR(10) CHECK (STATUS IN ('new', 'sent')))",
+				"INSERT INTO SHIPMENT VALUES (1, 'new'), (2, 'sent'), (3, NULL)"), false,
+				JpaSchemaImportRoundTripTest::writeCheckIn));
 		cases.add(new Case("no-primary-key", List.of(
 				"CREATE TABLE LOGBOOK (MSG VARCHAR(100))",
 				"INSERT INTO LOGBOOK VALUES ('started'), ('stopped')"), false, null));
@@ -318,6 +327,38 @@ class JpaSchemaImportRoundTripTest {
 		assertThat(rows.get(0).get(0)).isNotNull();
 		// the generated id is handed back to the object
 		assertThat(second.eGet(counter.getEStructuralFeature("id"))).hasToString(rows.get(0).get(0));
+	}
+
+	/**
+	 * An enumeration column takes a value written through the model (issue #303): on PostgreSQL
+	 * a column of an {@code ENUM} type, elsewhere an inline {@code ENUM}.
+	 */
+	private static void writeEnum(RoundTrip trip) throws Exception {
+		EClass ticket = trip.eClass("Ticket");
+		EObject fresh = EcoreUtil.create(ticket);
+		fresh.eSet(ticket.getEStructuralFeature("id"), 3L);
+		fresh.eSet(ticket.getEStructuralFeature("state"), literal(ticket, "state", "done"));
+		trip.insert(fresh);
+		assertThat(trip.sql("SELECT STATE FROM TICKET WHERE ID = 3")).containsExactly(List.of("done"));
+	}
+
+	/** A column restricted by {@code CHECK (… IN …)} is an enumeration and takes a written value (issue #303). */
+	private static void writeCheckIn(RoundTrip trip) throws Exception {
+		EClass shipment = trip.eClass("Shipment");
+		EObject fresh = EcoreUtil.create(shipment);
+		fresh.eSet(shipment.getEStructuralFeature("id"), 4L);
+		fresh.eSet(shipment.getEStructuralFeature("status"), literal(shipment, "status", "sent"));
+		trip.insert(fresh);
+		assertThat(trip.sql("SELECT STATUS FROM SHIPMENT WHERE ID = 4")).containsExactly(List.of("sent"));
+	}
+
+	/** The literal of an enumeration attribute; fails if the import did not make it one. */
+	private static Object literal(EClass eClass, String feature, String value) {
+		EClassifier type = eClass.getEStructuralFeature(feature).getEType();
+		assertThat(type).as("%s.%s is an enumeration", eClass.getName(), feature).isInstanceOf(EEnum.class);
+		EEnumLiteral literal = ((EEnum) type).getEEnumLiteralByLiteral(value);
+		assertThat(literal).as("literal '%s' of %s", value, type.getName()).isNotNull();
+		return literal.getInstance();
 	}
 
 	private static void writeDefaults(RoundTrip trip) throws Exception {
@@ -650,7 +691,8 @@ class JpaSchemaImportRoundTripTest {
 					EObject target = (EObject) object.eGet(reference);
 					row.add(isNull(target) ? null : normalize(EcoreUtil.getID(target)));
 				} else if (feature instanceof EAttribute) {
-					row.add(normalize(object.eGet(feature)));
+					// an unset unsettable attribute is a NULL column; eGet would answer its default
+					row.add(feature.isUnsettable() && !object.eIsSet(feature) ? null : normalize(object.eGet(feature)));
 				} else if (feature instanceof EReference reference) {
 					EObject target = (EObject) object.eGet(reference);
 					TableFacts.ForeignKey fk = table.foreignKeys().stream().filter(f -> f.reference() == reference)
