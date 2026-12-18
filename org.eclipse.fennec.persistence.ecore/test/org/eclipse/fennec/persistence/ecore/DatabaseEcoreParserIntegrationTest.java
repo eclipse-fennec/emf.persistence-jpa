@@ -823,6 +823,36 @@ class DatabaseEcoreParserIntegrationTest {
 			assertValid(pkg);
 		}
 
+		/**
+		 * An EEnum has no null (issue #303): a nullable enumeration column is unsettable, so a
+		 * NULL reads as unset instead of as the first literal. A NOT NULL one stays settable.
+		 */
+		@Test void testNullableEnumColumnIsUnsettable() throws SQLException {
+			executeSql("CREATE TABLE LAMP (ID BIGINT PRIMARY KEY, COLOR ENUM('red', 'green'), "
+					+ "POWER ENUM('on', 'off') NOT NULL, LABEL VARCHAR(10))");
+			activateDefault();
+			EClass lamp = findClass(parser.parse(), "Lamp");
+
+			assertThat(attribute(lamp, "color").isUnsettable()).isTrue();
+			assertThat(attribute(lamp, "power").isUnsettable()).isFalse();
+			assertThat(attribute(lamp, "label").isUnsettable()).as("a string has null").isFalse();
+		}
+
+		/** A {@code CHECK (… IN …)} on a character column is an enumeration on h2 (issue #303). */
+		@Test void testCheckInBecomesEEnum() throws SQLException {
+			executeSql("CREATE TABLE PARCEL (ID BIGINT PRIMARY KEY, "
+					+ "SIZE VARCHAR(2) NOT NULL CHECK (SIZE IN ('S', 'M', 'L')), NOTE VARCHAR(10) CHECK (NOTE <> ''))");
+			activateDefault();
+			ParseResult result = parser.parseAllWithDiagnostics();
+			EClass parcel = findClass(result.ePackages().get(0), "Parcel");
+
+			EEnum size = (EEnum) attribute(parcel, "size").getEType();
+			assertThat(size.getName()).isEqualTo("ParcelSize");
+			assertThat(size.getELiterals()).extracting(EEnumLiteral::getLiteral).containsExactly("S", "M", "L");
+			assertThat(attribute(parcel, "note").getEType()).isEqualTo(EcorePackage.Literals.ESTRING);
+			assertValid(result.ePackages().get(0));
+		}
+
 		@Test void testTableWithoutPrimaryKeyIsReported() throws SQLException {
 			executeSql("CREATE TABLE LOGBOOK (MSG VARCHAR(100))");
 			activateDefault();

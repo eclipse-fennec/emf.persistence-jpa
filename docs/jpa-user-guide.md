@@ -445,7 +445,29 @@ database names keep it on the same column:
 
 Remove the attribute: two writable mappings of one column fail the deployment. A reverse side
 (`eOpposite`, many-valued) needs no names of its own. A table without a primary key, and a view, has
-no identity the mapping could use yet; it still gets the synthetic key described above.
+no identity the mapping could use yet; it still gets the synthetic key described above (#449).
+
+A column with a fixed value set becomes an `EEnum`, with the database values as the literals'
+`literal`. The import reads the value set from the vendor's catalog where it is only there:
+
+| Source | h2 | PostgreSQL | MariaDB / MySQL |
+|---|---|---|---|
+| enumeration type | inline `ENUM('a', 'b')`, one `EEnum` per column | `CREATE TYPE … AS ENUM`, one `EEnum` per type, shared by its columns | `ENUM('a', 'b')`, one `EEnum` per column |
+| `CHECK (col IN ('a', 'b'))` on a character column | yes | yes | yes |
+
+A `CHECK` is used only in the shape the vendor renders a plain `col IN (…)` as; a clause like
+`col IN ('a', 'b') AND other < 10`, two lists for one column, or a list of numbers leave the column
+as it is. Each enumeration found this way is reported as an INFO diagnostic, and a product other
+than these three gets the generic type mapping. A nullable enumeration column becomes an
+**unsettable** attribute: an `EEnum` has no null, so a NULL row reads as unset and an unset
+attribute is written as NULL.
+
+A column that looks like a boolean emulation — `CHAR(1)` with `CHECK (… IN ('Y', 'N'))`, or a
+number restricted to `0` and `1` — keeps its enumeration or number type and is reported as an INFO:
+an `EBoolean` would need a value conversion the mapping does not offer.
+
+On PostgreSQL a column of an `ENUM` type can be read but not yet written: the literal is bound as
+`varchar`, which PostgreSQL does not cast to the enum type (#450).
 
 A join table is used by the name the mapping gives it, like an entity table. Derived join tables
 are upper-cased already; a hand-written `.eorm` whose join table is named in lower case now

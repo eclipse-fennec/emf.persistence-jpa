@@ -57,6 +57,8 @@ import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.fennec.persistence.diagnostic.Diagnostics;
+import org.eclipse.fennec.persistence.ecore.SchemaDialect.ColumnHints;
+import org.eclipse.fennec.persistence.ecore.SchemaDialect.EnumHint;
 import org.eclipse.fennec.persistence.helper.CompositeIds;
 import org.eclipse.fennec.persistence.helper.DatabaseAnnotations;
 import org.osgi.service.component.annotations.Component;
@@ -143,6 +145,12 @@ public class DatabaseEcoreParser {
 	DataSource datasource;
 
 	private DatabaseParserConfig config;
+
+	/** The vendor seam of the running parse (issue #303); generic until a connection says otherwise. */
+	private SchemaDialect dialect = SchemaDialect.GENERIC;
+
+	/** The EEnum of each shared database enumeration type, per package. */
+	private final Map<EPackage, Map<String, EEnum>> sharedEnums = new HashMap<>();
 
 	@ObjectClassDefinition
 	@interface DatabaseParserConfig {
@@ -237,6 +245,8 @@ public class DatabaseEcoreParser {
 		List<JunctionFacts> junctions = new ArrayList<>();
 		try (Connection con = datasource.getConnection()) {
 			DatabaseMetaData metaData = con.getMetaData();
+			dialect = SchemaDialect.of(metaData);
+			sharedEnums.clear();
 			List<Namespace> namespaces = resolveNamespaces(con, metaData, diagnostics);
 
 			for (Namespace ns : namespaces) {
@@ -295,10 +305,12 @@ public class DatabaseEcoreParser {
 			}
 			addDocumentation(eClass, row.remarks());
 			ePackage.getEClassifiers().add(eClass);
-			tables.add(new TableInfo(eClass, row.name(), row.view(), row.remarks(),
-					loadColumns(metaData, ns, row.name(), escape),
+			List<ColumnInfo> columns = loadColumns(metaData, ns, row.name(), escape);
+			ColumnHints hints = dialect.columnHints(metaData.getConnection(), ns, row.name(), columns);
+			reportHints(row.name(), eClass, hints, diagnostics);
+			tables.add(new TableInfo(eClass, row.name(), row.view(), row.remarks(), columns,
 					loadPrimaryKeys(metaData, ns, row.name()), loadForeignKeys(metaData, ns, row.name()),
-					row.view() ? List.of() : loadIndexes(metaData, ns, row.name())));
+					row.view() ? List.of() : loadIndexes(metaData, ns, row.name()), hints.enums()));
 		}
 
 		// junction tables become ManyToMany references, not classes
@@ -435,6 +447,11 @@ public class DatabaseEcoreParser {
 			EClassifier type = resolveType(ePackage, ti, column, diagnostics);
 			EAttribute attribute = addAttribute(ti.eClass(), name, type, isPK && !compositeId, !column.nullable());
 			addAnnotation(attribute, ANNOTATION_COLUMN_NAME, column.name());
+			if (type instanceof EEnum && column.nullable()) {
+				// an EEnum has no null: an unset feature answers its first literal. Unsettable,
+				// a NULL is read as unset and an unset feature written as NULL (issues #303, #404)
+				attribute.setUnsettable(true);
+			}
 			if (isPK && !compositeId) {
 				// who assigns the key is a schema fact — the mapping must not invent a sequence
 				DatabaseAnnotations.set(attribute, DatabaseAnnotations.GENERATED, column.autoIncrement()
@@ -1031,10 +1048,43 @@ public class DatabaseEcoreParser {
 		return precision <= 18 ? EcorePackage.Literals.ELONG_OBJECT : EcorePackage.Literals.EBIG_INTEGER;
 	}
 
+	/**
+	 * Reports what the vendor catalog added to a table's columns (issue #303): an enumeration
+	 * taken from a CHECK constraint or a database type is an INFO, a catalog that could not be
+	 * read a WARNING. A column that looks like a boolean emulation keeps its enumeration or
+	 * number type: an {@code EBoolean} would need a value conversion the mapping cannot express.
+	 */
+	private void reportHints(String table, EClass eClass, ColumnHints hints, List<Diagnostic> diagnostics) {
+		for (String problem : hints.problems()) {
+			diagnostics.add(warning("The " + dialect.id() + " catalog: " + problem
+					+ "; the columns keep their base type", eClass));
+		}
+		hints.enums().forEach((column, hint) -> diagnostics.add(info("Column '" + table + "." + column
+				+ "' is an enumeration of " + hint.values() + ", taken from its " + hint.origin(), eClass)));
+		hints.booleanLike().forEach((column, values) -> diagnostics.add(info("Column '" + table + "." + column
+				+ "' looks like a boolean emulation " + values + "; it keeps its "
+				+ (hints.enums().containsKey(column) ? "enumeration" : "numeric") + " type, an EBoolean would need"
+				+ " a value conversion the mapping does not offer", eClass)));
+	}
+
 	private EClassifier resolveType(EPackage ePackage, TableInfo ti, ColumnInfo column, List<Diagnostic> diagnostics) {
-		List<String> enumValues = inlineEnumValues(column.typeName());
+		EnumHint hint = ti.enumHints().get(column.name());
+		if (nonNull(hint) && nonNull(hint.typeName())) {
+			// one EEnum per database type, shared by every column of that type
+			Map<String, EEnum> shared = sharedEnums.computeIfAbsent(ePackage, p -> new HashMap<>());
+			EEnum existing = shared.get(hint.typeName());
+			if (nonNull(existing)) {
+				return existing;
+			}
+			EEnum created = createEnum(ePackage, snakeToPascalCase(hint.typeName().replace(' ', '_')), hint.values(),
+					diagnostics);
+			shared.put(hint.typeName(), created);
+			return created;
+		}
+		List<String> enumValues = nonNull(hint) ? hint.values() : inlineEnumValues(column.typeName());
 		if (nonNull(enumValues)) {
-			return createEnum(ePackage, ti, column, enumValues, diagnostics);
+			return createEnum(ePackage, ti.eClass().getName() + snakeToPascalCase(column.name()), enumValues,
+					diagnostics);
 		}
 		TypeMapping mapping = mapType(new ColumnType(column.dataType(), column.typeName(), column.size(),
 				column.decimalDigits()));
@@ -1066,13 +1116,14 @@ public class DatabaseEcoreParser {
 	}
 
 	/**
-	 * An inline enumeration becomes an {@link EEnum} named after table and column. The
-	 * database value is the literal's {@code literal}; the name is a Java-safe form of it.
+	 * An enumeration becomes an {@link EEnum}: one of a column alone is named after table and
+	 * column, one of a database type after the type. The database value is the literal's
+	 * {@code literal}; the name is a Java-safe form of it.
 	 */
-	private EEnum createEnum(EPackage ePackage, TableInfo ti, ColumnInfo column, List<String> values,
+	private EEnum createEnum(EPackage ePackage, String preferredName, List<String> values,
 			List<Diagnostic> diagnostics) {
 		EEnum eEnum = EcoreFactory.eINSTANCE.createEEnum();
-		eEnum.setName(classifierName(ePackage, ti.eClass().getName() + snakeToPascalCase(column.name()), diagnostics));
+		eEnum.setName(classifierName(ePackage, preferredName, diagnostics));
 		Set<String> names = new HashSet<>();
 		for (int i = 0; i < values.size(); i++) {
 			EEnumLiteral literal = EcoreFactory.eINSTANCE.createEEnumLiteral();
@@ -1269,7 +1320,8 @@ public class DatabaseEcoreParser {
 	}
 
 	record TableInfo(EClass eClass, String tableName, boolean view, String remarks, List<ColumnInfo> columns,
-			List<String> pkColumns, List<ForeignKeyInfo> foreignKeys, List<TableFacts.Index> indexes) {}
+			List<String> pkColumns, List<ForeignKeyInfo> foreignKeys, List<TableFacts.Index> indexes,
+			Map<String, EnumHint> enumHints) {}
 
 	/** A forward reference created in pass 1, waiting for its reverse side. */
 	record Link(TableInfo owner, ForeignKeyInfo fk, EReference forward, EClass target) {}
