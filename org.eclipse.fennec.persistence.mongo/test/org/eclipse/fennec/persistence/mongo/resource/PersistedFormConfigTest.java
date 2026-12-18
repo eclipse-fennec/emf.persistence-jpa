@@ -45,10 +45,29 @@ class PersistedFormConfigTest {
 		assertThat(attributes.entrySet()).extracting(Map.Entry::getKey).containsExactly(data);
 	}
 
+	/**
+	 * A plain single-valued attribute writes a value equal to its default (issue #446). The codec
+	 * leaves such a value out unless told otherwise, so {@code false} of an {@code EBoolean} or 0
+	 * of an {@code EInt} were missing from the document, and a query for them found nothing.
+	 */
 	@Test
-	void aPlainFeatureNeedsNothing() {
-		// the codec writes it anyway — a configuration would only override what is already right
-		assertThat(attributes.get(attribute(false, false, false, true))).isNull();
+	void aPlainAttributeKeepsItsDefault() {
+		assertThat(attributes.get(attribute(false, false, false, true)))
+				.containsExactly(Map.entry(ConfigProperty.SERIALIZE_DEFAULT.getKey(), Boolean.TRUE));
+
+		EAttribute flag = attribute(false, false, false, true);
+		flag.setEType(EcorePackage.Literals.EBOOLEAN);
+		assertThat(flag.getDefaultValue()).as("EBoolean defaults to false without a literal").isEqualTo(Boolean.FALSE);
+		assertThat(attributes.get(flag))
+				.containsExactly(Map.entry(ConfigProperty.SERIALIZE_DEFAULT.getKey(), Boolean.TRUE));
+	}
+
+	@Test
+	void aPlainReferenceNeedsNothing() {
+		// a single reference has no default but null, and null is the codec's serializeNull
+		EReference badge = EcoreFactory.eINSTANCE.createEReference();
+		badge.setName("badge");
+		assertThat(references.get(badge)).isNull();
 	}
 
 	@Test
@@ -91,6 +110,15 @@ class PersistedFormConfigTest {
 		assertThat(attributes.get(data)).containsEntry(ConfigProperty.FORCE_WRITE.getKey(), Boolean.TRUE)
 				.containsEntry(ConfigProperty.FORCE_READ.getKey(), Boolean.TRUE)
 				.containsEntry(ConfigProperty.SERIALIZE_DEFAULT.getKey(), Boolean.TRUE);
+	}
+
+	@Test
+	void aManyValuedOrTransientFeatureNeedsNothing() {
+		EAttribute many = attribute(false, false, false, true);
+		many.setUpperBound(-1);
+
+		assertThat(attributes.get(many)).as("many-valued: an empty list is the codec's serializeEmpty").isNull();
+		assertThat(attributes.get(attribute(true, false, false, true))).as("transient").isNull();
 	}
 
 	@Test
