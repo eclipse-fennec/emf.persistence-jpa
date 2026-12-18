@@ -22,8 +22,10 @@ import java.util.logging.Logger;
 import javax.sql.DataSource;
 
 import org.eclipse.fennec.persistence.api.ConverterService;
+import org.eclipse.fennec.persistence.capabilities.CapabilityDeclaration;
 import org.eclipse.fennec.persistence.eclipselink.spi.AbstractPersistenceUnitConfigurator;
 import org.eclipse.fennec.persistence.eclipselink.spi.EntityManagerFactoryConfigurator.Builder;
+import org.eclipse.fennec.persistence.eclipselink.spi.JPAUnit;
 import org.eclipse.fennec.persistence.eorm.EntityMappings;
 import org.osgi.framework.BundleContext;
 import org.osgi.service.cm.ConfigurationException;
@@ -50,6 +52,8 @@ import jakarta.persistence.EntityManagerFactory;
 @Component(name = EntityMappingPersistenceUnitConfigurator.PID, configurationPolicy = ConfigurationPolicy.REQUIRE)
 @ServiceCapability(EntityManagerFactory.class)
 @ServiceCapability(EntityMappings.class)
+@ServiceCapability(JPAUnit.class)
+@ServiceCapability(CapabilityDeclaration.class)
 public class EntityMappingPersistenceUnitConfigurator extends AbstractPersistenceUnitConfigurator {
 
 	private static final Logger LOG = Logger.getLogger(EntityMappingPersistenceUnitConfigurator.class.getName());

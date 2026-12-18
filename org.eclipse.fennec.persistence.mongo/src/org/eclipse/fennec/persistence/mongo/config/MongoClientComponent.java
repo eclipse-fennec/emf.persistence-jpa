@@ -38,14 +38,15 @@ import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 import org.osgi.service.metatype.annotations.Option;
 
+import aQute.bnd.annotation.service.ServiceCapability;
 import com.mongodb.ConnectionString;
 import com.mongodb.MongoClientSettings;
+import com.mongodb.client.MongoClient;
+import com.mongodb.client.MongoClients;
 import com.mongodb.connection.ClusterDescription;
 import com.mongodb.connection.ServerDescription;
 import com.mongodb.event.ClusterDescriptionChangedEvent;
 import com.mongodb.event.ClusterListener;
-import com.mongodb.client.MongoClient;
-import com.mongodb.client.MongoClients;
 
 /**
  * Configurable {@link MongoClient} provider. One component instance per factory
@@ -63,6 +64,7 @@ import com.mongodb.client.MongoClients;
 @Component(name = MongoPersistenceConstants.CLIENT_PID,
 		configurationPolicy = ConfigurationPolicy.REQUIRE)
 @Designate(ocd = MongoClientComponent.ClientConfig.class, factory = true)
+@ServiceCapability(MongoClient.class)
 public class MongoClientComponent {
 
 	@ObjectClassDefinition(name = "Mongo Client",

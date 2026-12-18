@@ -12,8 +12,15 @@
 	bnd.identity;id='org.eclipse.fennec.persistence.mongo',\
 	bnd.identity;id='org.eclipse.fennec.persistence.query.derived',\
 	bnd.identity;id='org.eclipse.fennec.persistence.repository',\
-	bnd.identity;id='org.eclipse.fennec.persistence.repository.jpa'
-	
+	bnd.identity;id='org.eclipse.fennec.persistence.repository.jpa',\
+	bnd.identity;id='org.eclipse.fennec.persistence.repository.mongo'
+
+# Resolve as a consumer that resolves with -resolve.effective: active does (issue #447): every
+# service a bundle requires through DS must be offered as an osgi.service capability, including
+# the ones the persistence bundles register programmatically. A missing @ServiceCapability fails
+# this resolve, and with it the build.
+-resolve.effective: active
+
 -runbundles.test: \
 	org.eclipse.fennec.persistence.test;version=snapshot
 

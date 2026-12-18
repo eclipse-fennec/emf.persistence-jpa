@@ -33,6 +33,7 @@ import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
+import aQute.bnd.annotation.service.ServiceCapability;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoDatabase;
 
@@ -48,6 +49,7 @@ import com.mongodb.client.MongoDatabase;
 @Component(name = MongoPersistenceConstants.DATABASE_PID,
 		configurationPolicy = ConfigurationPolicy.REQUIRE)
 @Designate(ocd = MongoDatabaseComponent.DatabaseConfig.class, factory = true)
+@ServiceCapability(MongoDatabase.class)
 public class MongoDatabaseComponent {
 
 	@ObjectClassDefinition(name = "Mongo Database",

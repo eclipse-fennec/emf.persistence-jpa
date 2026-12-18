@@ -26,8 +26,10 @@ import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.fennec.emf.osgi.constants.EMFNamespaces;
 import org.eclipse.fennec.persistence.api.ConverterService;
+import org.eclipse.fennec.persistence.capabilities.CapabilityDeclaration;
 import org.eclipse.fennec.persistence.eclipselink.spi.AbstractPersistenceUnitConfigurator;
 import org.eclipse.fennec.persistence.eclipselink.spi.EntityManagerFactoryConfigurator.Builder;
+import org.eclipse.fennec.persistence.eclipselink.spi.JPAUnit;
 import org.eclipse.fennec.persistence.eorm.EORMPackage;
 import org.eclipse.fennec.persistence.eorm.EntityMappings;
 import org.eclipse.fennec.persistence.epersistence.EPersistencePackage;
@@ -44,6 +46,9 @@ import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
 
+import aQute.bnd.annotation.service.ServiceCapability;
+import jakarta.persistence.EntityManagerFactory;
+
 /**
  * Configurator component that creates an EntityManagerFactory from a
  * persistence unit file or mapping file configuration.
@@ -53,6 +58,9 @@ import org.osgi.service.metatype.annotations.ObjectClassDefinition;
  */
 @Designate(factory = true, ocd = PersistenceUnitConfigurator.PUConfig.class)
 @Component(name = PersistenceUnitConfigurator.PID, configurationPolicy = ConfigurationPolicy.REQUIRE)
+@ServiceCapability(JPAUnit.class)
+@ServiceCapability(EntityManagerFactory.class)
+@ServiceCapability(CapabilityDeclaration.class)
 public class PersistenceUnitConfigurator extends AbstractPersistenceUnitConfigurator {
 
 	private static final Logger LOG = Logger.getLogger(PersistenceUnitConfigurator.class.getName());
