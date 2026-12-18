@@ -1288,6 +1288,50 @@ public abstract class AbstractPersistenceTCK {
 		}
 	}
 
+	/**
+	 * The counterpart of {@link #queryNotOverNullableComparisonExcludesNullRows} (issue #446): an
+	 * attribute that is not unsettable always has a value, and its default is a value too. Age 0
+	 * and the first {@code Color} literal are the defaults of {@code age} and
+	 * {@code favoriteColor}. A store that leaves them out treats them as null, and both the plain
+	 * comparison and the negation then miss the object, while the memory oracle finds it.
+	 */
+	@Test
+	@RequiresCapabilities(query = { QueryFeature.WHERE_EQ, QueryFeature.LOGICAL_NOT })
+	public void queryMatchesAttributesStoredAtTheirDefault() throws Exception {
+		EObject newborn = newPerson(1, "Newborn", 0);
+		newborn.eSet(personFavoriteColor, colorLiteral("RED"));
+		EObject bob = newPerson(2, "Bob", 40);
+		bob.eSet(personFavoriteColor, colorLiteral("BLUE"));
+		save(createBackendResourceSet(), "Person", newborn, bob);
+		assertThat(storesValue(personClass, idValue(personClass, 1), personAge))
+				.as("the store holds the default age 0").isNotEqualTo(Boolean.FALSE);
+		assertThat(storesValue(personClass, idValue(personClass, 1), personFavoriteColor))
+				.as("the store holds the default color").isNotEqualTo(Boolean.FALSE);
+
+		Map<String, Query> corpus = new LinkedHashMap<>();
+		corpus.put("age = default", QueryBuilder.from(personClass)
+				.where(Expressions.path(personAge).eq(0)).build());
+		corpus.put("not(age = other)", QueryBuilder.from(personClass)
+				.where(Expressions.not(Expressions.path(personAge).eq(40))).build());
+		corpus.put("color = default", QueryBuilder.from(personClass)
+				.where(Expressions.path(personFavoriteColor).eq(colorLiteral("RED"))).build());
+		corpus.put("not(color = other)", QueryBuilder.from(personClass)
+				.where(Expressions.not(Expressions.path(personFavoriteColor).eq(colorLiteral("BLUE")))).build());
+		List<EObject> oracle = List.of(newborn, bob);
+		for (Map.Entry<String, Query> entry : corpus.entrySet()) {
+			try (QueryResult result = queryable(createBackendResourceSet()).query(entry.getValue());
+					QueryResult memory = MemoryQueries.execute(entry.getValue(), oracle, null)) {
+				List<Object> backendNames = result.objects().map(person -> person.eGet(personName))
+						.map(Object.class::cast).toList();
+				assertThat(backendNames).as("'%s' finds the object stored at the default", entry.getKey())
+						.containsExactly("Newborn");
+				assertThat(backendNames).as("backend and memory oracle agree on '%s'", entry.getKey())
+						.containsExactlyInAnyOrderElementsOf(memory.objects()
+								.map(person -> person.eGet(personName)).map(Object.class::cast).toList());
+			}
+		}
+	}
+
 	@Test
 	@RequiresCapabilities(query = { QueryFeature.WHERE_EQ, QueryFeature.WHERE_COMPARISON,
 			QueryFeature.LOGICAL_AND, QueryFeature.LOGICAL_OR, QueryFeature.LOGICAL_NOT })

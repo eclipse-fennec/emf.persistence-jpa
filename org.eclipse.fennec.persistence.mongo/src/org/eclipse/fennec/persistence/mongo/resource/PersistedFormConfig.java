@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.fennec.codec.config.ConfigProperty;
 import org.eclipse.fennec.persistence.helper.EMFHelper;
@@ -41,11 +42,17 @@ import org.eclipse.fennec.persistence.helper.EMFHelper;
  * answered so far. The resolver copies its property maps shallowly, so the instance it holds is
  * this one.
  * <p>
- * It also keeps an unsettable feature's set state (issue #404). The codec writes a value equal to
- * the feature's default only when told so, which drops RED of an enum and 0 of an {@code EInt}
- * although the object was given them; the reader then left the feature unset. An unset unsettable
- * feature is skipped by the codec before that gate, so with {@code serializeDefault} on, written
- * means set and missing means unset — for any value.
+ * It also keeps a value equal to the feature's default. The codec writes such a value only when
+ * told so, which drops RED of an enum, 0 of an {@code EInt} and {@code false} of an
+ * {@code EBoolean} although the object has them:
+ * <ul>
+ * <li>for an unsettable feature the reader then left the feature unset (issue #404). An unset
+ * unsettable feature is skipped by the codec before that gate, so with {@code serializeDefault}
+ * on, written means set and missing means unset — for any value;</li>
+ * <li>for any other attribute the document lacked the field, so a query for the default value
+ * found nothing, and its negation did not either (issue #446): the query translation reads a
+ * missing field as null. Such an attribute always has a value, so the value is always written.</li>
+ * </ul>
  *
  * @param <K> the feature type, {@code EAttribute} or {@code EReference}
  * @author Juergen Albert
@@ -89,13 +96,16 @@ final class PersistedFormConfig<K extends EStructuralFeature> extends AbstractMa
 	/**
 	 * Whether the codec must be told to write a value equal to the feature's default: the feature
 	 * is unsettable, so a written default is a set value and a missing one an unset feature
-	 * (issue #404).
+	 * (issue #404), or it is an attribute, whose default is a value queries must find
+	 * (issue #446). A single reference has no default but {@code null}, which the codec's
+	 * {@code serializeNull} governs.
 	 *
 	 * @param feature the feature
 	 * @return {@code true} if a default value has to be written
 	 */
 	static boolean keepsDefault(EStructuralFeature feature) {
-		return feature.isUnsettable() && !feature.isMany() && EMFHelper.isPersisted(feature);
+		return (feature.isUnsettable() || feature instanceof EAttribute) && !feature.isMany()
+				&& EMFHelper.isPersisted(feature);
 	}
 
 	@Override
