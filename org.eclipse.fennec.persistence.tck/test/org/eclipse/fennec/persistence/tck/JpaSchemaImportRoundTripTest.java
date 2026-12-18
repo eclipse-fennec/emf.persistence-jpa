@@ -101,8 +101,8 @@ class JpaSchemaImportRoundTripTest {
 
 	/** Case aspect ({@code case/aspect}) → the issue and the concrete gap that keeps it red. */
 	private static final Map<String, String> KNOWN_GAPS = Map.ofEntries(
-			entry("no-primary-key/read", "#296: synthetic id PK_LOGBOOK — decide the mapping of a table without key"),
-			entry("view/read", "#296: a view has no primary key — synthetic id PK_CHEAPITEM"));
+			entry("no-primary-key/read", "#449: synthetic id PK_LOGBOOK — decide the mapping of a table without key"),
+			entry("view/read", "#449: a view has no primary key — synthetic id PK_CHEAPITEM"));
 
 	/** Flavor-specific gaps, keyed {@code flavor:case/aspect}. */
 	private static final Map<String, String> KNOWN_FLAVOR_GAPS = Map.of();
